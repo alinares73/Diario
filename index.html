@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101a2a">
-<title>Diario</title>
+<title>Epacta</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -100,7 +100,7 @@ body.nonum b.n{display:none}
 </style>
 </head>
 <body data-theme="dark">
-<header><button id="hb" aria-label="Atrás">←</button><h1 id="ht">Diario</h1><button id="hstar" aria-label="Puntos marcados" style="display:none">★</button><button id="hh" aria-label="Inicio">⌂</button></header>
+<header><button id="hb" aria-label="Atrás">←</button><h1 id="ht">Epacta</h1><button id="hstar" aria-label="Puntos marcados" style="display:none">★</button><button id="hh" aria-label="Inicio">⌂</button></header>
 <main id="main"></main>
 <div id="sel"><button class="btn" id="scopy">Copiar</button><button class="btn" id="shl">Resaltar</button><button class="btn" id="sx">✕</button></div>
 <div id="bar" hidden></div>
@@ -182,7 +182,7 @@ const addDays=(iso,n)=>{const [y,m,d]=iso.split('-').map(Number);return isoOf(ne
 function renderHome(arg){
   const today=isoOf(new Date()),iso=/^\d{4}-\d\d-\d\d$/.test(arg||'')?arg:today;
   const [y,m,d]=iso.split('-').map(Number),dt=new Date(y,m-1,d),E=EPA[iso],D=DAY[iso];
-  setHead('Diario',iso===today?'':'#/');
+  setHead('Epacta',iso===today?'':'#/');
   if(!calV||calV.sel!==iso)calV={y,m,sel:iso};
   let h=`<div class="dtop"><div class="dhero"><div class="dnum">${d}</div><div class="dmon">${MESES[m-1]}</div><div class="dwk">${DIAS[dt.getDay()]} · ${y}</div></div><div class="cal" id="cal"></div></div>`;
   h+=`<div class="dnav"><a class="btn" href="#/dia/${addDays(iso,-1)}" aria-label="Día anterior">‹</a><a class="btn" href="#/">Hoy</a><a class="btn" href="#/dia/${addDays(iso,1)}" aria-label="Día siguiente">›</a></div>`;

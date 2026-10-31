@@ -350,7 +350,7 @@ const addDays=(iso,n)=>{const [y,m,d]=iso.split('-').map(Number);return isoOf(ne
 function renderHome(arg){
   const today=isoOf(new Date()),iso=/^\d{4}-\d\d-\d\d$/.test(arg||'')?arg:today;
   const [y,m,d]=iso.split('-').map(Number),dt=new Date(y,m-1,d),E=EPA[iso],D=DAY[iso];
-  setHead('Diario',iso===today?'':'#/');
+  setHead('Epacta',iso===today?'':'#/');
   if(!calV||calV.sel!==iso)calV={y,m,sel:iso};
   let h=`<div class="dtop"><div class="dhero"><div class="dnum">${d}</div><div class="dmon">${MESES[m-1]}</div><div class="dwk">${DIAS[dt.getDay()]} · ${y}</div></div><div class="cal" id="cal"></div></div>`;
   h+=`<div class="dnav"><a class="btn" href="#/dia/${addDays(iso,-1)}" aria-label="Día anterior">‹</a><a class="btn" href="#/">Hoy</a><a class="btn" href="#/dia/${addDays(iso,1)}" aria-label="Día siguiente">›</a></div>`;
@@ -461,8 +461,8 @@ def parchear_index(src,EPA,DAY,meta,EY,meta_ey=None):
         nonlocal src
         if src.count(old)!=count: sys.exit('No encuentro en index.html el trozo que hay que modificar (%d veces, esperaba %d):\n   %s\n¿Ha cambiado la plantilla de la app? Hay que adaptar parchear_index().'%(src.count(old),count,old[:90]))
         src=src.replace(old,new)
-    rep('<title>Sagrada Escritura</title>','<title>Diario</title>')
-    rep('<h1 id="ht">Sagrada Escritura</h1>','<h1 id="ht">Diario</h1><button id="hstar" aria-label="Puntos marcados" style="display:none">★</button>')
+    rep('<title>Sagrada Escritura</title>','<title>Epacta</title>')
+    rep('<h1 id="ht">Sagrada Escritura</h1>','<h1 id="ht">Epacta</h1><button id="hstar" aria-label="Puntos marcados" style="display:none">★</button>')
     m=re.search(r'const CAT=(\{.*?\});\nconst \$=',src,re.S); raw=m.group(1); C=json.loads(raw)
     C['docs']['Misal']=meta
     if meta_ey: C['docs']['ElYo']=meta_ey
@@ -558,9 +558,13 @@ def main():
     for root,_,files in os.walk(BASE):
         for fn in files:
             r=os.path.relpath(os.path.join(root,fn),BASE).replace(os.sep,'/')
-            if r in('index.html','sw.js') or r.startswith('docs/Misal/') or r.startswith('docs/ElYo/'): continue
+            if r in('index.html','sw.js','manifest.webmanifest') or r.startswith('docs/Misal/') or r.startswith('docs/ElYo/'): continue
             items.append((r,os.path.join(root,fn)))
     items.append(('index.html',WORK+'/diario/index.html'))
+    if os.path.exists(BASE+'/manifest.webmanifest'):   # nombre de la app instalada: Epacta
+        man=json.load(open(BASE+'/manifest.webmanifest',encoding='utf-8')); man.update(name='Epacta',short_name='Epacta')
+        open(WORK+'/diario/manifest.webmanifest','w',encoding='utf-8').write(json.dumps(man,ensure_ascii=False,separators=(',',':')))
+        items.append(('manifest.webmanifest',WORK+'/diario/manifest.webmanifest'))
     if os.path.exists(BASE+'/sw.js'):
         sw,ok=parchear_sw(open(BASE+'/sw.js',encoding='utf-8').read(),suf)
         open(WORK+'/diario/sw.js','w',encoding='utf-8').write(sw); items.append(('sw.js',WORK+'/diario/sw.js'))
