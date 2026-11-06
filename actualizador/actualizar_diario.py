@@ -517,6 +517,23 @@ def main():
     if not os.path.exists(BASE+'/index.html'): sys.exit('No existe %s/index.html: ejecuta antes actualizar.py (o quita --sin-biblia).'%BASE)
     base_index=open(BASE+'/index.html',encoding='utf-8').read()
     bib=Biblia(json.loads(re.search(r'const CAT=(\{.*?\});\nconst \$=',base_index,re.S).group(1)))
+    # enlaces bíblicos partidos (p. ej. «<i>Lc 14, 1</i>5-24» enlazaba a Lc 14, 1): se corrigen en los libros
+    import fixrefs
+    VV=fixrefs.versos(BASE+'/data'); regp=os.path.join(WORK,'refs_corregidos.json')
+    reg=json.load(open(regp)) if os.path.exists(regp) else {}
+    hoy_fix={}
+    for dn in sorted(os.listdir(BASE+'/docs')):
+        if dn in ('Misal','ElYo') or not os.path.isdir(os.path.join(BASE,'docs',dn)): continue
+        for f_ in glob.glob(os.path.join(BASE,'docs',dn,'*.html')):
+            t_=open(f_,encoding='utf-8').read(); o_,n_=fixrefs.fix(t_,VV)
+            if n_: hoy_fix[dn]=hoy_fix.get(dn,0)+n_; open(f_,'w',encoding='utf-8',newline='').write(o_)
+    for k_,n_ in hoy_fix.items(): reg[k_]=max(reg.get(k_,0),n_)
+    if hoy_fix: log('enlaces bíblicos partidos corregidos: %d (%s)'%(sum(hoy_fix.values()),', '.join('%s %d'%kv for kv in sorted(hoy_fix.items()))))
+    bump=lambda v_:hashlib.md5((v_+'refs1').encode()).hexdigest()[:8]
+    mc=re.search(r'const CAT=(\{.*?\});\nconst \$=',base_index,re.S); C_=json.loads(mc.group(1))
+    for k_ in reg:
+        if k_ in C_['docs']: C_['docs'][k_]['v']=bump(C_['docs'][k_]['v'])
+    base_index=base_index[:mc.start(1)]+json.dumps(C_,ensure_ascii=False,separators=(',',':'))+base_index[mc.end(1):]
     # ------------------------------------------------ 1. epactas
     docs=sorted(f for f in glob.glob(os.path.join(EPD,'*.docx')) if not os.path.basename(f).startswith('~$'))
     if not docs: sys.exit('No hay .docx de epacta en '+EPD)
@@ -537,6 +554,15 @@ def main():
     pm=next((p for p in (os.path.join(PDBM,'Misal.pdb'),os.path.join(PDB,'Misal.pdb')) if os.path.exists(p)),None)
     if not pm: sys.exit('No encuentro Misal.pdb (ni en %s ni en %s).'%(PDBM,PDB))
     M,cdir=preparar_misal(pm,bib,WORK,a.forzar)
+    nm_=0
+    for k_ in range(len(M['starts'])):
+        f_=os.path.join(cdir,'%d.html'%k_); t_=open(f_,encoding='utf-8').read(); o_,n_=fixrefs.fix(t_,VV)
+        if n_: nm_+=n_; open(f_,'w',encoding='utf-8',newline='').write(o_)
+    if nm_: reg['Misal']=max(reg.get('Misal',0),nm_); log('Misal: %d enlaces bíblicos partidos corregidos'%nm_)
+    if 'Misal' in reg: M['v']=bump(M['v'])
+    nd_=fixrefs.fix_day(M['day'],VV)
+    if nd_: log('Lecturas de la portada: %d citas partidas corregidas'%nd_)
+    json.dump(reg,open(regp,'w'),sort_keys=True)
     ep=sorted(glob.glob(os.path.join(PDBM,'*.epub'))+glob.glob(os.path.join(PDB,'*.epub')))
     if ep:
         EY,est=leer_epub(ep[0]); chunks_ey,meta_ey,npts=epub_a_libro(ep[0])
@@ -566,7 +592,13 @@ def main():
         open(WORK+'/diario/manifest.webmanifest','w',encoding='utf-8').write(json.dumps(man,ensure_ascii=False,separators=(',',':')))
         items.append(('manifest.webmanifest',WORK+'/diario/manifest.webmanifest'))
     if os.path.exists(BASE+'/sw.js'):
-        sw,ok=parchear_sw(open(BASE+'/sw.js',encoding='utf-8').read(),suf)
+        sw_=open(BASE+'/sw.js',encoding='utf-8').read(); md_=re.search(r'const DOCV=(\{.*?\});',sw_)
+        if md_:
+            dv_=json.loads(md_.group(1))
+            for k_ in dv_:
+                if k_ in C_['docs']: dv_[k_]=C_['docs'][k_]['v']
+            sw_=sw_.replace(md_.group(0),'const DOCV='+json.dumps(dv_)+';')
+        sw,ok=parchear_sw(sw_,suf)
         open(WORK+'/diario/sw.js','w',encoding='utf-8').write(sw); items.append(('sw.js',WORK+'/diario/sw.js'))
         if not ok: log('AVISO: no he encontrado el número de versión en sw.js; si el móvil no se actualiza, cámbialo a mano.')
     for k in range(len(M['starts'])): items.append(('docs/Misal/%d.html'%k,os.path.join(cdir,'%d.html'%k)))
