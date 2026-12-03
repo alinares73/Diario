@@ -27,7 +27,7 @@ Requiere:  pip install python-docx
 import sys, os, re, json, time, html, hashlib, shutil, argparse, subprocess, datetime, calendar, glob, filecmp
 HERE=os.path.dirname(os.path.abspath(__file__))
 for _p in (HERE,os.path.join(HERE,'src')): sys.path.insert(0,_p)
-CODE_VERSION='4'
+CODE_VERSION='5'
 T0=time.time()
 def log(*a): print('[%3ds]'%(time.time()-T0),*a,flush=True)
 def sha_text(*parts):
@@ -87,12 +87,12 @@ def leer_epacta(path):
                 try: idx={k:hd.index(k) for k in COLS_DEF}
                 except ValueError: idx=dict(COLS_DEF)
                 continue
-            m=re.match(r'(\d\d)/(\d\d)/(\d\d)\b',c[0] if c else '')
+            m=re.match(r'(\d\d)/(\d\d)/(\d{4}|\d\d)\b',c[0] if c else '')
             if not m or len(c)<=max(idx.values()): continue
-            dd,mm,yy=m.groups(); iso='20%s-%s-%s'%(yy,mm,dd)
+            dd,mm,yy=m.groups(); iso='%s-%s-%s'%(yy if len(yy)==4 else '20'+yy,mm,dd)
             try: wd=datetime.date.fromisoformat(iso).weekday()
             except ValueError: avisos.append('fecha imposible '+c[0]); continue
-            w=re.match(r'\d\d/\d\d/\d\d\s+([LMXJVSD])\b',c[0])
+            w=re.match(r'\d\d/\d\d/(?:\d{4}|\d\d)\s+([LMXJVSD])\b',c[0])
             if w and 'LMXJVSD'.index(w.group(1))!=wd: avisos.append('dia de la semana no coincide: '+c[0])
             if iso in out: continue
             cat=c[idx['cat']]; let=re.search(r'\b([ABCD])\b',cat)
@@ -227,14 +227,19 @@ def procesar_misal(s,bib):
     if not ym: sys.exit('No encuentro el año en la portada del Misal.')
     year=int(ym.group(1))
     marks=[]
-    for mm in re.finditer(r'<p id="o(\d+)" class="cell" style="text-align:center"><b>(%s)</b></p>'%'|'.join(MES_N),s): marks.append(mm)
-    if [x.group(2) for x in marks]!=MES_N: sys.exit('No encuentro los 12 meses del Misal (¿ha cambiado su estructura?).')
+    for mm in re.finditer(r'<p(?: id="o(\d+)")? class="cell" style="text-align:center"><b>(%s)</b></p>'%'|'.join(MES_N),s): marks.append(mm)
+    nm=[x.group(2) for x in marks]
+    if nm==['diciembre']+MES_N:   # el Misal 2027 empieza en diciembre de 2026
+        year=max(int(y) for y in re.findall(r'>\s*(20\d\d)\s*<',body[:8000])); ym_=[(year-1,12)]+[(year,k) for k in range(1,13)]
+    elif nm==MES_N: ym_=[(year,k) for k in range(1,13)]
+    else: sys.exit('No encuentro los 12 meses del Misal (¿ha cambiado su estructura?).')
     days={}
     for i,mk in enumerate(marks):
-        end=marks[i+1].start() if i<11 else mk.start()+9000
-        links=re.findall(r'href="#o(\d+)"',s[mk.start():end]); nd=calendar.monthrange(year,i+1)[1]
-        if len(links)<nd: sys.exit('El mes de %s del Misal tiene %d enlaces de día y deberían ser %d.'%(MES_N[i],len(links),nd))
-        for d in range(1,nd+1): days['%d-%02d-%02d'%(year,i+1,d)]=int(links[d-1])
+        end=marks[i+1].start() if i<len(marks)-1 else mk.start()+9000
+        yy,mo=ym_[i]
+        links=re.findall(r'href="#o(\d+)"',s[mk.start():end]); nd=calendar.monthrange(yy,mo)[1]
+        if len(links)<nd: sys.exit('El mes de %s del Misal tiene %d enlaces de día y deberían ser %d.'%(MES_N[mo-1],len(links),nd))
+        for d in range(1,nd+1): days['%d-%02d-%02d'%(yy,mo,d)]=int(links[d-1])
     idpos={int(m.group(1)):m.start() for m in re.finditer(r'<p id="o(\d+)"',s)}
     order=sorted(days.items(),key=lambda kv:kv[1]); bad=[]; DAY={}
     for i,(d,o) in enumerate(order):
@@ -279,7 +284,8 @@ def procesar_misal(s,bib):
     return year,DAY,chunks,starts,bad
 
 def preparar_misal(pdb,bib,WORK,forzar):
-    cdir=os.path.join(WORK,'diario','misal'); jp=os.path.join(cdir,'misal.json'); os.makedirs(cdir,exist_ok=True)
+    bn=os.path.splitext(os.path.basename(pdb))[0]
+    cdir=os.path.join(WORK,'diario','misal' if bn=='Misal' else 'misal_'+re.sub(r'[^\w]+','_',bn)); jp=os.path.join(cdir,'misal.json'); os.makedirs(cdir,exist_ok=True)
     key=sha_text(sha_file(pdb),bib.sig,CODE_VERSION)
     if os.path.exists(jp) and not forzar:
         try:
@@ -288,7 +294,7 @@ def preparar_misal(pdb,bib,WORK,forzar):
                 log('Misal sin cambios (año %s): se usa la copia guardada'%M['year']); return M,cdir
         except Exception: pass
     import isilo2html_enlaces as IE
-    t=time.time(); log('convirtiendo Misal.pdb (unos 40 s)...')
+    t=time.time(); log('convirtiendo %s (unos 40 s)...'%os.path.basename(pdb))
     lib=IE.Lib([pdb]); n=lib.names[0]; doc=IE.Doc(lib,n); inc={}
     doc.classify_links(inc)
     tmp=os.path.join(WORK,'diario','tmp'); os.makedirs(tmp,exist_ok=True)
@@ -366,8 +372,8 @@ function renderHome(arg){
     h+=`<section class="card"><h3 class="sh">Lecturas</h3>${D.v?`<p class="cap">${esc(D.v)}</p>`:''}`;
     h+=D.r.map(r=>r[0]?`<a class="rd" href="${r[0]}"><b>${esc(r[1])}${esc(r[2])}</b><span>${esc(r[3])}</span></a>`:`<div class="rd"><span>${esc(r[1])}</span></div>`).join('');
     h+=D.ob.map(t=>`<p class="cap">${esc(t)}</p>`).join('');
-    h+=D.b.map(b=>`<a class="btn" href="#/d/Misal/${b[1]}">${esc(b[0])}</a>`).join('');
-    h+=`</section><a class="cm" href="#/d/Misal/${D.o}" style="margin-bottom:14px">Ver el día completo en el Misal →</a>`;
+    h+=D.b.map(b=>`<a class="btn" href="#/d/${D.m||'Misal'}/${b[1]}">${esc(b[0])}</a>`).join('');
+    h+=`</section><a class="cm" href="#/d/${D.m||'Misal'}/${D.o}" style="margin-bottom:14px">Ver el día completo en el Misal →</a>`;
   }
   if(!E&&!D)h+='<p class="mut" style="text-align:center">No hay datos litúrgicos para esta fecha.</p>';
   h+='<div class="row one"><a class="btn" href="#/biblia">📖 Sagrada Escritura</a></div><div class="row two"><a class="btn" href="#/docs">📚 Libros</a><a class="btn" href="#/elyyo">🕊️ Él y yo</a></div>';
@@ -456,7 +462,7 @@ NEW_HOME=r"""  if(k===''||k==='dia'){
     M.innerHTML='<h2 class="hero">Sagrada Escritura</h2><p class="sub">Elige una sección</p>'+(last?`<a class="cont" href="#/r/${last.b}/${last.c}"><small>Continuar leyendo</small><b>${esc(BK[last.b].name)} · ${esc(BK[last.b].ch[last.c].t)}</b></a>`:'')+'<div class="grid">'+SEC.map((s,i)=>`<a class="btn" href="#/s/${i}">${esc(s.name)}</a>`).join('')+'</div><div class="row"><a class="btn" href="#/search">🔍 Buscar</a><a class="btn" href="#/marks">★ Marcadores</a></div><div class="row"><a class="btn" href="#/docs">📚 Comentarios y libros enlazados</a></div>';
 """
 
-def parchear_index(src,EPA,DAY,meta,EY,meta_ey=None):
+def parchear_index(src,EPA,DAY,metas,EY,meta_ey=None):
     def rep(old,new,count=1):
         nonlocal src
         if src.count(old)!=count: sys.exit('No encuentro en index.html el trozo que hay que modificar (%d veces, esperaba %d):\n   %s\n¿Ha cambiado la plantilla de la app? Hay que adaptar parchear_index().'%(src.count(old),count,old[:90]))
@@ -464,11 +470,11 @@ def parchear_index(src,EPA,DAY,meta,EY,meta_ey=None):
     rep('<title>Sagrada Escritura</title>','<title>Epacta</title>')
     rep('<h1 id="ht">Sagrada Escritura</h1>','<h1 id="ht">Epacta</h1><button id="hstar" aria-label="Puntos marcados" style="display:none">★</button>')
     m=re.search(r'const CAT=(\{.*?\});\nconst \$=',src,re.S); raw=m.group(1); C=json.loads(raw)
-    C['docs']['Misal']=meta
+    for dn_,mt_ in metas.items(): C['docs'][dn_]=mt_
     if meta_ey: C['docs']['ElYo']=meta_ey
     j=lambda o:json.dumps(o,ensure_ascii=False,separators=(',',':'))
     src=src.replace('const CAT='+raw+';\n','const CAT='+j(C)+';\nconst DAY='+j(DAY)+';\nconst EPA='+j(EPA)+';\nconst EY='+j(EY)+';\n',1)
-    rep("const TITLES={Comentarios:'Comentarios',","const TITLES={Misal:'Misal diario',ElYo:'Él y yo',Comentarios:'Comentarios',")
+    rep("const TITLES={Comentarios:'Comentarios',","const TITLES={"+''.join("%s:'%s',"%(dn_,mt_['title']) for dn_,mt_ in metas.items())+"ElYo:'Él y yo',Comentarios:'Comentarios',")
     rep('</style>',CSS+'</style>')
     a=src.index("  if(k===''){"); b=src.index("  }else if(k==='s'){")
     src=src[:a]+NEW_HOME+src[b:]
@@ -485,7 +491,7 @@ def parchear_index(src,EPA,DAY,meta,EY,meta_ey=None):
     rep("  else if(k==='d'||k==='dp'){await renderDoc(h[1],k==='dp'?{page:+h[2]||0}:{off:h[2]===undefined?0:+h[2]})}",
         "  else if(k==='elyyo'){renderEY()}\n  else if(k==='eyfav'){renderFav()}\n  else if(k==='dsearch'){await renderDocSearch(h[1],decodeURIComponent(h[2]||''))}\n  else if(k==='dq'){await renderDoc(h[1],{k:+h[2],i:+h[3],q:decodeURIComponent(h[4]||'')})}\n  else if(k==='d'||k==='dp'){await renderDoc(h[1],k==='dp'?{page:+h[2]||0}:{off:h[2]===undefined?0:+h[2]})}")
     rep("const k=o.page!==undefined?Math.min(Math.max(o.page,0),DOCS[doc].starts.length-1):chunkOf(doc,o.off);","const k=o.k!==undefined?Math.min(Math.max(o.k,0),DOCS[doc].starts.length-1):o.page!==undefined?Math.min(Math.max(o.page,0),DOCS[doc].starts.length-1):chunkOf(doc,o.off);")
-    rep("M.innerHTML='<div class=\"doc\" id=\"dx\">'+t+'</div>';","M.innerHTML='<div class=\"doc'+(doc==='Misal'||doc==='Comentarios'?'':' just')+'\" id=\"dx\">'+t+'</div>';sfDoc=doc;$('#sfab').style.display=doc==='Comentarios'?'none':'';$('#hstar').style.display=doc==='ElYo'?'':'none';if(doc==='ElYo')eyMarkAll();if(o.i!==undefined)focusPar(o.i,o.q);")
+    rep("M.innerHTML='<div class=\"doc\" id=\"dx\">'+t+'</div>';","M.innerHTML='<div class=\"doc'+(/^Misal/.test(doc)||doc==='Comentarios'?'':' just')+'\" id=\"dx\">'+t+'</div>';sfDoc=doc;$('#sfab').style.display=doc==='Comentarios'?'none':'';$('#hstar').style.display=doc==='ElYo'?'':'none';if(doc==='ElYo')eyMarkAll();if(o.i!==undefined)focusPar(o.i,o.q);")
     return src
 
 def parchear_sw(txt_,sufijo):
@@ -523,7 +529,7 @@ def main():
     reg=json.load(open(regp)) if os.path.exists(regp) else {}
     hoy_fix={}
     for dn in sorted(os.listdir(BASE+'/docs')):
-        if dn in ('Misal','ElYo') or not os.path.isdir(os.path.join(BASE,'docs',dn)): continue
+        if dn=='ElYo' or dn.startswith('Misal') or not os.path.isdir(os.path.join(BASE,'docs',dn)): continue
         for f_ in glob.glob(os.path.join(BASE,'docs',dn,'*.html')):
             t_=open(f_,encoding='utf-8').read(); o_,n_=fixrefs.fix(t_,VV)
             if n_: hoy_fix[dn]=hoy_fix.get(dn,0)+n_; open(f_,'w',encoding='utf-8',newline='').write(o_)
@@ -535,11 +541,11 @@ def main():
         if k_ in C_['docs']: C_['docs'][k_]['v']=bump(C_['docs'][k_]['v'])
     base_index=base_index[:mc.start(1)]+json.dumps(C_,ensure_ascii=False,separators=(',',':'))+base_index[mc.end(1):]
     # ------------------------------------------------ 1. epactas
-    docs=sorted(f for f in glob.glob(os.path.join(EPD,'*.docx')) if not os.path.basename(f).startswith('~$'))
+    docs=sorted((f for f in glob.glob(os.path.join(EPD,'*.docx'))+glob.glob(os.path.join(EPD,'*.json')) if not os.path.basename(f).startswith('~$')),key=lambda f:os.path.basename(f).lower())
     if not docs: sys.exit('No hay .docx de epacta en '+EPD)
     EPA={}; informe=[]
     for f in docs:
-        d,av=leer_epacta(f); EPA.update(d); ks=sorted(d)
+        d,av=(json.load(open(f,encoding='utf-8')),[]) if f.lower().endswith('.json') else leer_epacta(f); EPA.update(d); ks=sorted(d)
         log('epacta %s: %d días (%s a %s)'%(os.path.basename(f),len(d),ks[0] if ks else '-',ks[-1] if ks else '-'))
         informe.append('Epacta %s: %d días (%s a %s)'%(os.path.basename(f),len(d),ks[0] if ks else '-',ks[-1] if ks else '-'))
         for x in av[:8]: log('   AVISO',x); informe.append('   AVISO '+x)
@@ -551,17 +557,36 @@ def main():
         if (dy-dx).days>1: huecos.append('%s -> %s'%(x,y))
     if huecos: log('AVISO: la epacta tiene huecos de fechas:',', '.join(huecos[:5])); informe.append('Huecos en la epacta: '+', '.join(huecos))
     # ------------------------------------------------ 2. Misal
-    pm=next((p for p in (os.path.join(PDBM,'Misal.pdb'),os.path.join(PDB,'Misal.pdb')) if os.path.exists(p)),None)
-    if not pm: sys.exit('No encuentro Misal.pdb (ni en %s ni en %s).'%(PDBM,PDB))
-    M,cdir=preparar_misal(pm,bib,WORK,a.forzar)
-    nm_=0
-    for k_ in range(len(M['starts'])):
-        f_=os.path.join(cdir,'%d.html'%k_); t_=open(f_,encoding='utf-8').read(); o_,n_=fixrefs.fix(t_,VV)
-        if n_: nm_+=n_; open(f_,'w',encoding='utf-8',newline='').write(o_)
-    if nm_: reg['Misal']=max(reg.get('Misal',0),nm_); log('Misal: %d enlaces bíblicos partidos corregidos'%nm_)
-    if 'Misal' in reg: M['v']=bump(M['v'])
-    nd_=fixrefs.fix_day(M['day'],VV)
-    if nd_: log('Lecturas de la portada: %d citas partidas corregidas'%nd_)
+    # varios Misales (uno por año): el más reciente es el libro «Misal»; los anteriores, «Misal2026», etc.
+    pms=sorted(set(glob.glob(os.path.join(PDBM,'Misal*.pdb'))+glob.glob(os.path.join(PDB,'Misal*.pdb'))))
+    if not pms: sys.exit('No encuentro Misal.pdb (ni en %s ni en %s).'%(PDBM,PDB))
+    MS=sorted((preparar_misal(pm,bib,WORK,a.forzar) for pm in pms),key=lambda x:-x[0]['year'])
+    MISALES=[]; anos=set()
+    for M,cdir in MS:
+        if M['year'] in anos: continue
+        anos.add(M['year'])
+        if MISALES and '%d-12-31'%M['year']<corte: log('Misal %d: ya no hace falta (anterior al %s)'%(M['year'],corte)); continue
+        MISALES.append(('Misal' if not MISALES else 'Misal%d'%M['year'],M,cdir))
+    DAYALL={}; metas={}
+    for dn,M,cdir in reversed(MISALES):
+        nm_=0
+        for k_ in range(len(M['starts'])):
+            f_=os.path.join(cdir,'%d.html'%k_); t_=open(f_,encoding='utf-8').read(); o_,n_=fixrefs.fix(t_,VV)
+            o_=re.sub(r'#/d/Misal\d*/','#/d/%s/'%dn,o_)
+            if o_!=t_: open(f_,'w',encoding='utf-8',newline='').write(o_)
+            nm_+=n_
+        if nm_: reg[dn]=max(reg.get(dn,0),nm_); log('%s: %d enlaces bíblicos partidos corregidos'%(dn,nm_))
+        if dn in reg: M['v']=bump(M['v'])
+        nd_=fixrefs.fix_day(M['day'],VV)
+        if nd_: log('Lecturas de la portada (%s): %d citas partidas corregidas'%(dn,nd_))
+        for d_,v_ in M['day'].items():
+            v_['n']=re.sub(r'#/d/Misal\d*/','#/d/%s/'%dn,v_['n'])
+            if dn!='Misal': v_['m']=dn
+            DAYALL[d_]=v_
+        metas[dn]={'title':'Misal diario' if dn=='Misal' else 'Misal diario %d'%M['year'],'starts':M['starts'],'x':{},'v':M['v'],'kb':M['kb']}
+        log('%s: año %d, %d días, %d trozos, %d KB'%(dn,M['year'],len(M['day']),len(M['starts']),M['kb']))
+    metas=dict(reversed(list(metas.items())))
+    DAYALL={k:DAYALL[k] for k in sorted(DAYALL) if k>=corte}
     json.dump(reg,open(regp,'w'),sort_keys=True)
     ep=sorted(glob.glob(os.path.join(PDBM,'*.epub'))+glob.glob(os.path.join(PDB,'*.epub')))
     if ep:
@@ -574,17 +599,16 @@ def main():
         if est['huerfanos']: log('   AVISO: %d párrafos del libro no se han podido asignar a ningún punto'%est['huerfanos'])
     else:
         EY={'th':[],'p':[]}; meta_ey=None; chunks_ey=[]; log('AVISO: no hay ningún .epub de "El sentir del corazón de Jesús" en %s: la pantalla Él y yo saldrá vacía.'%PDBM)
-    meta={'title':'Misal diario','starts':M['starts'],'x':{},'v':M['v'],'kb':M['kb']}
     # ------------------------------------------------ 3. index.html con la portada
-    idx=parchear_index(base_index,EPA,M['day'],meta,EY,meta_ey)
+    idx=parchear_index(base_index,EPA,DAYALL,metas,EY,meta_ey)
     os.makedirs(WORK+'/diario',exist_ok=True)
     open(WORK+'/diario/index.html','w',encoding='utf-8').write(idx)
-    suf=sha_text(idx,M['v'])[:8]
+    suf=sha_text(idx,*[M['v'] for _,M,_ in MISALES])[:8]
     items=[]
     for root,_,files in os.walk(BASE):
         for fn in files:
             r=os.path.relpath(os.path.join(root,fn),BASE).replace(os.sep,'/')
-            if r in('index.html','sw.js','manifest.webmanifest') or r.startswith('docs/Misal/') or r.startswith('docs/ElYo/'): continue
+            if r in('index.html','sw.js','manifest.webmanifest') or r.startswith('docs/Misal') or r.startswith('docs/ElYo/'): continue
             items.append((r,os.path.join(root,fn)))
     items.append(('index.html',WORK+'/diario/index.html'))
     if os.path.exists(BASE+'/manifest.webmanifest'):   # nombre de la app instalada: Epacta
@@ -601,18 +625,22 @@ def main():
         sw,ok=parchear_sw(sw_,suf)
         open(WORK+'/diario/sw.js','w',encoding='utf-8').write(sw); items.append(('sw.js',WORK+'/diario/sw.js'))
         if not ok: log('AVISO: no he encontrado el número de versión en sw.js; si el móvil no se actualiza, cámbialo a mano.')
-    for k in range(len(M['starts'])): items.append(('docs/Misal/%d.html'%k,os.path.join(cdir,'%d.html'%k)))
+    for dn,M,cdir in MISALES:
+        for k in range(len(M['starts'])): items.append(('docs/%s/%d.html'%(dn,k),os.path.join(cdir,'%d.html'%k)))
     for k in range(len(chunks_ey)): items.append(('docs/ElYo/%d.html'%k,os.path.join(WORK,'diario','elyo','%d.html'%k)))
     # ------------------------------------------------ 4. comprobaciones
-    ids=set()
-    for k in range(len(M['starts'])): ids.update(int(x) for x in re.findall(r'id="o(\d+)"',open(os.path.join(cdir,'%d.html'%k),encoding='utf-8').read()))
-    rotos=[]
-    for k in range(len(M['starts'])):
-        for x in re.findall(r'href="#/d/Misal/(\d+)"',open(os.path.join(cdir,'%d.html'%k),encoding='utf-8').read()):
-            if int(x) not in ids: rotos.append(('Misal',x))
+    IDS={}; rotos=[]
+    for dn,M,cdir in MISALES:
+        IDS[dn]=set()
+        for k in range(len(M['starts'])): IDS[dn].update(int(x) for x in re.findall(r'id="o(\d+)"',open(os.path.join(cdir,'%d.html'%k),encoding='utf-8').read()))
+    for dn,M,cdir in MISALES:
+        for k in range(len(M['starts'])):
+            for d2,x in re.findall(r'href="#/d/(Misal\d*)/(\d+)"',open(os.path.join(cdir,'%d.html'%k),encoding='utf-8').read()):
+                if int(x) not in IDS.get(d2,()): rotos.append((dn,d2,x))
     sin_enlace=0
-    for d,v in M['day'].items():
-        offs=[v['o']]+[b[1] for b in v['b']]+[int(x) for x in re.findall(r'#/d/Misal/(\d+)',v['n'])]
+    for d,v in DAYALL.items():
+        ids=IDS[v.get('m','Misal')]
+        offs=[v['o']]+[b[1] for b in v['b']]+[int(x) for x in re.findall(r'#/d/Misal\d*/(\d+)',v['n'])]
         rotos+=[(d,o) for o in offs if o not in ids]
         for r in v['r']:
             if r[0]:
@@ -639,15 +667,17 @@ def main():
                 if r not in rels: os.remove(os.path.join(root,fn)); bor+=1
     log('destino %s: %d archivos copiados/actualizados, %d sin cambios, %d borrados'%(DEST,cop,igu,bor))
     # ------------------------------------------------ 6. informe
-    hoy=datetime.date.today().isoformat(); ek=sorted(EPA); dk=sorted(M['day'])
+    hoy=datetime.date.today().isoformat(); ek=sorted(EPA); dk=sorted(DAYALL)
     informe=['Actualizacion del Diario %s'%datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),'']+informe+[
         'Epacta en la app: %d días (%s a %s)'%(len(EPA),ek[0],ek[-1]),
-        'Misal %s: %d días (%s a %s), %d trozos, %d KB'%(M['year'],len(dk),dk[0],dk[-1],len(M['starts']),M['kb']),
+        *['%s (%s): %d días, %d trozos, %d KB'%(dn,M['year'],len(M['day']),len(M['starts']),M['kb']) for dn,M,_ in MISALES],
+        'Misal en la portada: %d días (%s a %s)'%(len(dk),dk[0],dk[-1]),
         'Él y yo: %d puntos distintos; libro completo en %d trozos'%(len(EY['p']),len(chunks_ey)),
-        'Hoy (%s): epacta %s, Misal %s'%(hoy,'sí' if hoy in EPA else 'NO','sí' if hoy in M['day'] else 'NO'),
+        'Hoy (%s): epacta %s, Misal %s'%(hoy,'sí' if hoy in EPA else 'NO','sí' if hoy in DAYALL else 'NO'),
         'Lecturas con referencia bíblica sin enlace: %d'%sin_enlace,
         'Archivos: %d copiados, %d sin cambios, %d borrados'%(cop,igu,bor)]
-    if M.get('aviso_dias'): informe.append('Días del Misal cuyo título no coincide con el día de la semana: %s'%M['aviso_dias'])
+    for dn,M,_ in MISALES:
+        if M.get('aviso_dias'): informe.append('Días de %s cuyo título no coincide con el día de la semana: %s'%(dn,M['aviso_dias']))
     open(os.path.join(HERE,'informe_diario.txt'),'w',encoding='utf-8').write('\n'.join(informe)+'\n')
     if ek[-1]<(datetime.date.today()+datetime.timedelta(days=30)).isoformat(): log('AVISO: la epacta acaba el %s; falta añadir el siguiente .docx.'%ek[-1])
     if dk[-1]<(datetime.date.today()+datetime.timedelta(days=30)).isoformat(): log('AVISO: el Misal acaba el %s; falta el Misal.pdb del año siguiente.'%dk[-1])

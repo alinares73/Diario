@@ -51,9 +51,10 @@ def ext_table(book):
     vals=[]
     for ri,x in enumerate(book.recs):
         if len(x)<30 or x[1]!=16: continue
-        nf=x[18]; words=[be16(x,20+2*k) for k in range(5+nf)]
-        tsz,dsz=words[:5],words[5:]
-        p=(20+2*(5+nf)+3)&~3; trees=[]
+        nf=x[18]; nt=4+max(1,x[17])   # byte 17: arboles extra (Misal 2027 trae 6 en vez de 5)
+        words=[be16(x,20+2*k) for k in range(nt+nf)]
+        tsz,dsz=words[:nt],words[nt:]
+        p=(20+2*(nt+nf)+3)&~3; trees=[]
         for t in tsz:
             try: trees.append(build_trees(x,p//4,t//4))
             except Exception: trees.append(None)
