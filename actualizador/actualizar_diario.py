@@ -492,6 +492,7 @@ def parchear_index(src,EPA,DAY,metas,EY,meta_ey=None):
         "  else if(k==='elyyo'){renderEY()}\n  else if(k==='eyfav'){renderFav()}\n  else if(k==='dsearch'){await renderDocSearch(h[1],decodeURIComponent(h[2]||''))}\n  else if(k==='dq'){await renderDoc(h[1],{k:+h[2],i:+h[3],q:decodeURIComponent(h[4]||'')})}\n  else if(k==='d'||k==='dp'){await renderDoc(h[1],k==='dp'?{page:+h[2]||0}:{off:h[2]===undefined?0:+h[2]})}")
     rep("const k=o.page!==undefined?Math.min(Math.max(o.page,0),DOCS[doc].starts.length-1):chunkOf(doc,o.off);","const k=o.k!==undefined?Math.min(Math.max(o.k,0),DOCS[doc].starts.length-1):o.page!==undefined?Math.min(Math.max(o.page,0),DOCS[doc].starts.length-1):chunkOf(doc,o.off);")
     rep("M.innerHTML='<div class=\"doc\" id=\"dx\">'+t+'</div>';","M.innerHTML='<div class=\"doc'+(/^Misal/.test(doc)||doc==='Comentarios'?'':' just')+'\" id=\"dx\">'+t+'</div>';sfDoc=doc;$('#sfab').style.display=doc==='Comentarios'?'none':'';$('#hstar').style.display=doc==='ElYo'?'':'none';if(doc==='ElYo')eyMarkAll();if(o.i!==undefined)focusPar(o.i,o.q);")
+    src=src.replace('<link rel="icon" href="icon-192.png">','<link rel="icon" href="favicon-48.png" sizes="48x48">\n<link rel="icon" href="icon-192.png" sizes="192x192">',1)
     return src
 
 def parchear_sw(txt_,sufijo):
@@ -613,6 +614,10 @@ def main():
     items.append(('index.html',WORK+'/diario/index.html'))
     if os.path.exists(BASE+'/manifest.webmanifest'):   # nombre de la app instalada: Epacta
         man=json.load(open(BASE+'/manifest.webmanifest',encoding='utf-8')); man.update(name='Epacta',short_name='Epacta')
+        if os.path.exists(os.path.join(HERE,'plantillas','icon-maskable-192.png')):   # iconos normales y «maskable» por separado
+            man['icons']=[{'src':'icon-%d.png'%n,'sizes':'%dx%d'%(n,n),'type':'image/png','purpose':'any'} for n in (192,512)]+[{'src':'icon-maskable-%d.png'%n,'sizes':'%dx%d'%(n,n),'type':'image/png','purpose':'maskable'} for n in (192,512)]
+        for f_ in ('favicon-48.png','icon-maskable-192.png','icon-maskable-512.png'):
+            if os.path.exists(os.path.join(HERE,'plantillas',f_)): items.append((f_,os.path.join(HERE,'plantillas',f_)))
         open(WORK+'/diario/manifest.webmanifest','w',encoding='utf-8').write(json.dumps(man,ensure_ascii=False,separators=(',',':')))
         items.append(('manifest.webmanifest',WORK+'/diario/manifest.webmanifest'))
     if os.path.exists(BASE+'/sw.js'):
